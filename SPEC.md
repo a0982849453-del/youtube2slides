@@ -12,7 +12,7 @@
 | 截圖密度 | 每句字幕一張，不跳過。原訂「畫面幾乎相同就合併」，但被併掉的句子沒有自己的截圖，造成截圖與字幕時間對不上，已取消 |
 | 截圖時間點 | 字幕時間的中間點 `(start + end) / 2` |
 | 自動字幕 | 用 json3 格式取得逐字時間，去重並重新斷句 |
-| 翻譯 | Google 翻譯免費端點（`translate.googleapis.com`），不需金鑰。原訂的 YouTube 內建翻譯（`tlang`）實測一律回 429，已改 |
+| 翻譯 | 預設 Google 翻譯免費端點（`translate.googleapis.com`），不需金鑰。原訂的 YouTube 內建翻譯（`tlang`）實測一律回 429，已改。也可選 AI 翻譯（OpenAI / Claude / Gemini / 本機 Ollama），見 4.4 |
 | 翻譯顯示 | 雙語並列（原文在上、譯文在下），可切換隱藏任一種 |
 | 語言選擇 | 原文字幕自動挑選；譯文語言由使用者選（zh-TW / zh-CN / en / ja / ko，預設 zh-TW） |
 | 使用情境 | 本機單人使用，一次處理一部；已處理過直接讀快取 |
@@ -38,6 +38,7 @@ src/youtube2slides/
   app.py           FastAPI 路由、背景工作狀態
   youtube.py       yt-dlp：影片資訊、字幕軌挑選、下載字幕 json3、下載影片
   subtitles.py     json3 解析、自動字幕斷句、Google 翻譯
+  ai.py            AI 翻譯：OpenAI / Claude / Gemini / Ollama
   slides.py        ffmpeg 截圖、產生 slides.json
   static/
     index.html     首頁：輸入網址、選項、進度
@@ -47,7 +48,7 @@ data/                         （加入 .gitignore）
   {video_id}/
     info.json                 標題、時長、縮圖網址、頻道、上傳日期、原文語言
     lines.json                原文字幕 [{start, end, text}]
-    tr.{lang}.json            譯文，與 lines.json 逐句對應的字串陣列
+    tr.{lang}.json            譯文 {engine, lines}：engine 為 "google" 或 "{provider}:{model}"，lines 與 lines.json 逐句對應（舊版只存陣列，視為 google）
     {quality}/                360p / 480p / 720p / 1080p
       video.{ext}
       img/{index:04d}.jpg
@@ -92,6 +93,15 @@ data/                         （加入 .gitignore）
 
 - POST `translate.googleapis.com/translate_a/single?client=gtx`，多句以換行串成一批（每批 ≤ 4000 字元），譯文依換行拆回，與原文逐句對應，不需時間對齊；句數對不上就視為失敗。
 - 目標語言與原文相同（zh-TW 對 zh-Hant 視為相同）就不翻譯。
+- AI 翻譯（`ai.py`，用各家官方 SDK）：每批 50 句，以 JSON 陣列送出，用 JSON Schema 要求回傳 `{"translations": [...]}`，句數對不上重試一次、再錯就視為失敗。雲端四批並行，Ollama 一次一批。
+  | 引擎 | 呼叫方式 | 預設模型 |
+  |---|---|---|
+  | `openai` | Responses API，`text.format` json_schema strict | `gpt-6.2-sol` |
+  | `anthropic` | Messages API，`output_config.format` | `claude-haiku-5-5` |
+  | `gemini` | Interactions API，`response_format`、`store=false` | `gemini-4-hydrogen` |
+  | `ollama` | 本機 `/api/chat`，`format` 為 schema | 無，必須指定（`GET /api/ollama/models` 列出本機模型） |
+- API Key 隨每次 `POST /api/jobs` 送來，只交給翻譯函式，不放進工作狀態、不寫檔；沒填時由 SDK 讀環境變數（`OPENAI_API_KEY` 等）。
+- 每份譯文記下引擎與模型；送出時引擎或模型不同就重新翻譯並覆蓋（截圖不重做）。
 - 翻譯失敗不中斷整個工作：slides 照樣產生，頁面提示「翻譯取得失敗」；因為沒有 `tr.{lang}.json`，重新送出同一網址只會重試翻譯這一步。
 
 ### 4.5 下載影片
@@ -112,6 +122,7 @@ data/                         （加入 .gitignore）
   "quality": "720p",
   "target_lang": "en",
   "translated": true,
+  "translated_by": "anthropic:claude-haiku-5-5",
   "translation_error": null,
   "slides": [
     {"image": "/data/{id}/720p/img/0001.jpg", "start": 4.0, "end": 36.2,
@@ -126,9 +137,10 @@ data/                         （加入 .gitignore）
 |---|---|---|
 | GET | `/` | 首頁 |
 | GET | `/view/{video_id}/{quality}/{lang}` | 閱讀頁（讀取下方 JSON） |
-| POST | `/api/jobs` | body `{url, quality, target_lang}`。已有快取 → 回 `{job_id, status:"done"}`；已有工作在跑 → 409 |
+| POST | `/api/jobs` | body `{url, quality, target_lang, engine?, model?, api_key?}`，engine 預設 `google`。已有快取 → 回 `{job_id, status:"done"}`；已有工作在跑 → 409；Ollama 沒指定模型 → 400 |
 | GET | `/api/jobs/{job_id}` | `{status: queued/running/done/error, step, progress: 0~100, message, result_url}` |
 | GET | `/api/slides/{video_id}/{quality}/{lang}` | 回傳 slides JSON |
+| GET | `/api/ollama/models` | 本機 Ollama 已下載的模型名稱；連不到 Ollama → 503 |
 | GET | `/api/history` | 處理紀錄：掃描 `data/`，每部影片一筆（id、標題、時長、縮圖、可開啟的畫質 × 語言組合），最近處理的在前 |
 | GET | `/data/...` | 靜態檔（截圖） |
 
@@ -141,12 +153,14 @@ data/                         （加入 .gitignore）
 ### 首頁（index.html）
 
 - 網址輸入框、畫質下拉（360p / 480p / **720p** 預設 / 1080p）、譯文語言下拉（**zh-TW** 預設 / zh-CN / en / ja / ko）、「開始」按鈕。
-- 送出後每秒輪詢 `/api/jobs/{id}`，顯示目前步驟與進度條；完成自動跳到閱讀頁；失敗顯示錯誤訊息與建議。
+- 翻譯引擎下拉（**Google 翻譯** 預設 / OpenAI / Claude / Gemini / 本機 Ollama）。選 AI 引擎才顯示「模型」（可自填，附建議清單，留空用預設）與「API Key」（密碼欄）；Ollama 不顯示 Key，模型清單由 `/api/ollama/models` 取得並預選第一個，連不到時顯示提示、模型必填。隱藏的欄位同時 disabled，不會送出。
+- 引擎、各引擎的模型與 Key 存在瀏覽器 localStorage（`y2s.engine`、`y2s.model.{engine}`、`y2s.key.{engine}`），下次開啟自動帶入。
+- 送出後每秒輪詢 `/api/jobs/{id}`，顯示目前步驟與進度條（AI 翻譯也顯示百分比）；完成自動跳到閱讀頁；失敗顯示錯誤訊息與建議。工作完成但翻譯失敗（例如 API Key 錯誤）時不自動跳轉，留在首頁顯示原因與「仍然開啟閱讀頁（只有原文）」連結。
 - 左側邊欄「處理紀錄」：每部影片一筆，顯示縮圖、標題、時長，以及各組合的小標籤（例如「720p · English」），點標籤開啟閱讀頁。不提供刪除。窄螢幕（≤ 800px）時移到表單下方。
 
 ### 閱讀頁（view.html）
 
-- 頁首：縮圖、標題、頻道、時長、上傳日期、原文/譯文語言。
+- 頁首：縮圖、標題、頻道、時長、上傳日期、原文/譯文語言與翻譯來源（「Google 翻譯」或模型名稱）。
 - 工具列：「原文 / 譯文 / 雙語」切換、「匯出 PDF」按鈕（呼叫 `window.print()`）。
 - 內容：每張投影片一個區塊 —— 截圖（`loading="lazy"`）、右上角時間戳 `mm:ss`（連到 `https://youtu.be/{id}?t={秒}`，另開分頁）、下方逐句字幕（原文在上、譯文較淡色在下）。
 - 列印樣式：隱藏工具列與按鈕、每個區塊 `break-inside: avoid`、圖片寬度 100%、白底黑字。
@@ -175,7 +189,7 @@ data/                         （加入 .gitignore）
 
 ## 9. 不在本版範圍
 
-AI 翻譯（GPT / Claude / Gemini / Ollama）、AI 語音辨識字幕（以上為第 9-4 節）；多工作佇列、登入、部署、HTML / Markdown 匯出。
+AI 語音辨識字幕（第 9-4 節）；多工作佇列、登入、部署、HTML / Markdown 匯出。
 
 ## 10. 實作計畫與驗證
 

@@ -29,6 +29,7 @@ button:disabled { opacity: .5; cursor: default; }
 .progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
 .progress div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .error { color: var(--accent); white-space: pre-wrap; }
+.hint { font-size: .8rem; font-weight: 400; margin: 0; }
 [hidden] { display: none !important; }
 
 /* 首頁側邊欄：處理紀錄 */

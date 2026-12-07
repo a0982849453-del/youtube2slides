@@ -7,7 +7,11 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.17.0",
     "fastapi>=0.165.2",
+    "google-genai>=3.7.0",
+    "ollama>=0.6.5",
+    "openai>=3.65.0",
     "uvicorn>=0.55.0",
     "yt-dlp>=2026.12.6",
 ]

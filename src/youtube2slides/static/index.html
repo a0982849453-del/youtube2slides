@@ -37,6 +37,26 @@
           </select>
         </label>
       </div>
+      <div class="row">
+        <label>翻譯引擎
+          <select name="engine" id="engine">
+            <option value="google">Google 翻譯（免費）</option>
+            <option value="openai">OpenAI GPT</option>
+            <option value="anthropic">Anthropic Claude</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="ollama">本機 Ollama</option>
+          </select>
+        </label>
+        <label id="model-field" hidden>模型
+          <input name="model" id="model" list="models" autocomplete="off" disabled>
+          <datalist id="models"></datalist>
+        </label>
+      </div>
+      <label id="key-field" hidden>API Key
+        <input name="api_key" id="api_key" type="password" autocomplete="off" disabled>
+        <span class="hint muted">只存在這個瀏覽器；送出時經本機伺服器轉給翻譯服務，不會寫進任何檔案。沒填就用伺服器的環境變數。</span>
+      </label>
+      <p id="ollama-hint" class="hint error" hidden></p>
       <button id="submit">開始轉換</button>
     </form>
 
@@ -55,9 +75,52 @@ const STEPS = {
   capture: "截圖", done: "完成",
 };
 const $ = (id) => document.getElementById(id);
+// 第一個模型是後端的預設（ai.DEFAULT_MODELS）；Ollama 的清單從本機讀
+const ENGINES = {
+  openai: ["gpt-6.2-sol", "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-astra"],
+  anthropic: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
+  gemini: ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-4-carbon"],
+  ollama: [],
+};
+
+// hidden 的欄位一併 disabled，FormData 就不會送出它
+function toggle(id, on) {
+  $(id).hidden = !on;
+  $(id).querySelectorAll("input").forEach((i) => (i.disabled = !on));
+}
+
+async function setEngine() {
+  const e = $("engine").value, models = ENGINES[e];
+  localStorage.setItem("y2s.engine", e);
+  toggle("model-field", !!models);
+  toggle("key-field", !!models && e !== "ollama");
+  $("ollama-hint").hidden = true;
+  if (!models) return;
+  $("model").value = localStorage.getItem(`y2s.model.${e}`) || "";
+  $("api_key").value = localStorage.getItem(`y2s.key.${e}`) || "";
+  $("model").required = e === "ollama";
+  $("model").placeholder = e === "ollama" ? "選擇本機模型" : `預設 ${models[0]}`;
+  let list = models;
+  if (e === "ollama") {
+    const res = await fetch("/api/ollama/models");
+    const data = await res.json();
+    list = res.ok ? data : [];
+    const hint = !res.ok ? data.detail : list.length ? "" : "本機還沒有模型，請先執行 ollama pull <模型名稱>。";
+    $("ollama-hint").textContent = hint;
+    $("ollama-hint").hidden = !hint;
+    if (!$("model").value && list.length) $("model").value = list[0];
+  }
+  $("models").innerHTML = list.map((m) => `<option value="${esc(m)}">`).join("");
+}
+$("engine").addEventListener("change", setEngine);
 
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const engine = $("engine").value;
+  if (ENGINES[engine]) {
+    localStorage.setItem(`y2s.model.${engine}`, $("model").value.trim());
+    if (engine !== "ollama") localStorage.setItem(`y2s.key.${engine}`, $("api_key").value);
+  }
   $("submit").disabled = true;
   $("status").hidden = false;
   $("error").textContent = "";
@@ -75,10 +138,17 @@ $("form").addEventListener("submit", async (e) => {
 async function poll(jobId) {
   const job = await (await fetch(`/api/jobs/${jobId}`)).json();
   if (job.status === "error" || job.detail) return fail(job.message || job.detail);
-  $("bar").style.width = (job.step === "download" || job.step === "capture" ? job.progress : job.step === "done" ? 100 : 0) + "%";
-  const pct = job.step === "download" || job.step === "capture" ? `（${job.progress}%）` : "";
-  $("step").textContent = `${STEPS[job.step] || job.step}${pct}`;
-  if (job.status === "done") return (location.href = job.result_url);
+  // Google 翻譯一次送完、沒有進度；AI 翻譯逐批回報
+  const hasPct = ["download", "capture"].includes(job.step) || (job.step === "translate" && $("engine").value !== "google");
+  $("bar").style.width = (hasPct ? job.progress : job.step === "done" ? 100 : 0) + "%";
+  $("step").textContent = `${STEPS[job.step] || job.step}${hasPct ? `（${job.progress}%）` : ""}`;
+  if (job.status === "done" && !job.message) return (location.href = job.result_url);
+  if (job.status === "done") {  // 翻譯失敗：先讓使用者看到原因（例如 API Key 錯誤），再決定要不要開閱讀頁
+    $("error").innerHTML = `${esc(job.message)}
+<a href="${esc(job.result_url)}">仍然開啟閱讀頁（只有原文）</a>`;
+    $("submit").disabled = false;
+    return;
+  }
   setTimeout(() => poll(jobId), 1000);
 }
 
@@ -103,6 +173,8 @@ async function loadHistory() {
     </li>`).join("") : `<li class="muted">還沒有處理過的影片</li>`;
 }
 loadHistory();
+$("engine").value = localStorage.getItem("y2s.engine") || "google";
+setEngine();
 </script>
 </body>
 </html>

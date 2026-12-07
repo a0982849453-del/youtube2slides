@@ -45,6 +45,8 @@ async function load() {
     return;
   }
   const v = data.video;
+  const by = data.translated_by || "";  // "google" 或 "{provider}:{model}"（Ollama 模型名稱本身也可能有冒號）
+  const engine = by === "google" ? "Google 翻譯" : by.slice(by.indexOf(":") + 1);
   document.title = `${v.title} - YouTube2Slides`;
   document.getElementById("header").innerHTML = `
     <img src="${esc(v.thumbnail)}" alt="">
@@ -52,7 +54,7 @@ async function load() {
       <h1>${esc(v.title)}</h1>
       <div class="muted">${esc(v.channel)} · ${fmtTime(v.duration || 0)} · ${fmtDate(v.upload_date)}</div>
       <div class="muted">原文：${esc(v.source_lang)}${v.auto_captions ? "（自動字幕）" : ""}
-        ${data.translated ? ` · 譯文：${esc(LANGS[data.target_lang])}` : ""} · ${esc(data.quality)}</div>
+        ${data.translated ? ` · 譯文：${esc(LANGS[data.target_lang])}（${esc(engine)}）` : ""} · ${esc(data.quality)}</div>
       <div><a href="${esc(v.url)}" target="_blank" rel="noopener">在 YouTube 觀看 ↗</a></div>
     </div>`;
   document.getElementById("modes").hidden = !data.translated;
