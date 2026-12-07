@@ -7,6 +7,11 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<div class="layout">
+<aside class="history">
+  <h2>處理紀錄</h2>
+  <ul id="history"><li class="muted">載入中…</li></ul>
+</aside>
 <main>
   <h1>YouTube2Slides</h1>
   <p class="muted">貼上 YouTube 網址，把影片轉成「截圖 + 雙語字幕」的閱讀版本。</p>
@@ -42,6 +47,7 @@
     </div>
   </div>
 </main>
+</div>
 
 <script>
 const STEPS = {
@@ -81,6 +87,22 @@ function fail(message) {
   $("step").textContent = "";
   $("submit").disabled = false;
 }
+
+const LANGS = { "zh-TW": "繁體中文", "zh-CN": "简体中文", en: "English", ja: "日本語", ko: "한국어" };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const fmtTime = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
+async function loadHistory() {
+  const videos = await (await fetch("/api/history")).json();
+  $("history").innerHTML = videos.length ? videos.map((v) => `
+    <li class="hist">
+      <a href="${esc(v.items[0].url)}"><img src="${esc(v.thumbnail)}" alt="" loading="lazy"></a>
+      <a class="hist-title" href="${esc(v.items[0].url)}" title="${esc(v.title)}">${esc(v.title)}</a>
+      <div class="muted">${fmtTime(v.duration || 0)}</div>
+      <div class="tags">${v.items.map((i) => `<a href="${esc(i.url)}">${esc(i.quality)} · ${esc(LANGS[i.lang])}</a>`).join("")}</div>
+    </li>`).join("") : `<li class="muted">還沒有處理過的影片</li>`;
+}
+loadHistory();
 </script>
 </body>
 </html>

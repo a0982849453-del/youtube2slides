@@ -129,6 +129,7 @@ data/                         （加入 .gitignore）
 | POST | `/api/jobs` | body `{url, quality, target_lang}`。已有快取 → 回 `{job_id, status:"done"}`；已有工作在跑 → 409 |
 | GET | `/api/jobs/{job_id}` | `{status: queued/running/done/error, step, progress: 0~100, message, result_url}` |
 | GET | `/api/slides/{video_id}/{quality}/{lang}` | 回傳 slides JSON |
+| GET | `/api/history` | 處理紀錄：掃描 `data/`，每部影片一筆（id、標題、時長、縮圖、可開啟的畫質 × 語言組合），最近處理的在前 |
 | GET | `/data/...` | 靜態檔（截圖） |
 
 工作狀態存在記憶體中的 dict，以 `threading.Thread` 執行；伺服器重啟後進行中的工作就消失，已完成的靠檔案快取仍可讀取。
@@ -141,6 +142,7 @@ data/                         （加入 .gitignore）
 
 - 網址輸入框、畫質下拉（360p / 480p / **720p** 預設 / 1080p）、譯文語言下拉（**zh-TW** 預設 / zh-CN / en / ja / ko）、「開始」按鈕。
 - 送出後每秒輪詢 `/api/jobs/{id}`，顯示目前步驟與進度條；完成自動跳到閱讀頁；失敗顯示錯誤訊息與建議。
+- 左側邊欄「處理紀錄」：每部影片一筆，顯示縮圖、標題、時長，以及各組合的小標籤（例如「720p · English」），點標籤開啟閱讀頁。不提供刪除。窄螢幕（≤ 800px）時移到表單下方。
 
 ### 閱讀頁（view.html）
 
@@ -173,7 +175,7 @@ data/                         （加入 .gitignore）
 
 ## 9. 不在本版範圍
 
-歷史紀錄側邊欄、AI 翻譯（GPT / Claude / Gemini / Ollama）、AI 語音辨識字幕（以上為第 9-4 節）；多工作佇列、登入、部署、HTML / Markdown 匯出。
+AI 翻譯（GPT / Claude / Gemini / Ollama）、AI 語音辨識字幕（以上為第 9-4 節）；多工作佇列、登入、部署、HTML / Markdown 匯出。
 
 ## 10. 實作計畫與驗證
 

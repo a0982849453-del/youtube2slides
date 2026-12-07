@@ -28,7 +28,7 @@ uv run pyright src           # type checking（完成條件之一）
 - `{quality}/slides.json`（每句一張，存字幕索引）與語言無關；它存在代表截圖已完成，所以截圖與 `slides.json` 要一起重做
 - 快取不會因程式修改而失效：改了 `subtitles.py` 的解析或斷句後，要刪掉該影片的 `info.json`、`lines.json`、`tr.*.json`、`*/slides.json`、`*/img`（`slides.json` 存的是字幕索引，句子一變就對不上）；改了截圖格式則刪 `*/slides.json` 與 `*/img`。影片檔可保留
 
-`GET /api/slides/...` 每次把上面三者組合成閱讀頁要的 JSON，不另存檔。
+`GET /api/slides/...` 每次把上面三者組合成閱讀頁要的 JSON，不另存檔。`GET /api/history`（首頁側邊欄）同樣直接掃描 `data/`，沒有另存紀錄檔。
 
 已知限制：YouTube 字幕內建翻譯（`tlang`）在這台電腦一律回 429，所以改用 Google 翻譯端點；yt-dlp 會警告沒有 JS 執行環境（deno），目前不影響下載。
 

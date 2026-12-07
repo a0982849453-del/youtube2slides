@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -147,6 +147,26 @@ def get_slides(vid: str, quality: Quality, lang: Lang) -> dict[str, Any]:
             for g in read_json(folder / quality / "slides.json")
         ],
     }
+
+
+@app.get("/api/history")
+def get_history() -> list[dict[str, Any]]:
+    """處理過的影片：直接掃 data/，每部影片一筆，列出可開啟的畫質 × 語言組合，最近處理的在前。"""
+    videos = []
+    for info_path in DATA.glob("*/info.json"):
+        folder = info_path.parent
+        qualities = [q for q in HEIGHTS if (folder / q / "slides.json").exists()]
+        if not qualities:
+            continue
+        info = read_json(info_path)
+        langs = [x for x in get_args(Lang) if (folder / f"tr.{x}.json").exists() or not needs_translation(folder.name, x)]
+        files = [folder / q / "slides.json" for q in qualities] + list(folder.glob("tr.*.json"))
+        videos.append({
+            "id": folder.name, "title": info.get("title"), "duration": info.get("duration"), "thumbnail": info.get("thumbnail"),
+            "updated": max(f.stat().st_mtime for f in files),
+            "items": [{"quality": q, "lang": x, "url": f"/view/{folder.name}/{q}/{x}"} for q in qualities for x in langs],
+        })
+    return sorted(videos, key=lambda v: v["updated"], reverse=True)
 
 
 @app.get("/")
