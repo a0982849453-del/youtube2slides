@@ -1,6 +1,6 @@
 """youtube2slides：把 YouTube 影片轉成「截圖 + 雙語字幕」的閱讀版本（本機網頁）。
 
-流程：影片資訊與字幕（youtube.py）→ 斷句與翻譯（subtitles.py）→ 截圖與合併（slides.py），由 app.py 串起來。
+流程：影片資訊與字幕（youtube.py）→ 斷句與翻譯（subtitles.py）→ 截圖（slides.py），由 app.py 串起來。
 """
 
 from __future__ import annotations

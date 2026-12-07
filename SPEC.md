@@ -9,7 +9,7 @@
 | 既有 CLI（字幕 → Claude 大綱 → pptx） | 由本 Web 專案取代。動手前先 `git commit` 保存現狀，再移除 `outline.py`、`render.py`、`transcript.py` |
 | 技術架構 | FastAPI + 原生 HTML/JS（無 Node 工具鏈），uv 管理環境 |
 | 取得影片 | yt-dlp 下載「純影像」串流（不含音訊），本機 ffmpeg 截圖 |
-| 截圖密度 | 每句字幕一張；畫面與上一張幾乎相同就把字幕併進上一張 |
+| 截圖密度 | 每句字幕一張，不跳過。原訂「畫面幾乎相同就合併」，但被併掉的句子沒有自己的截圖，造成截圖與字幕時間對不上，已取消 |
 | 截圖時間點 | 字幕時間的中間點 `(start + end) / 2` |
 | 自動字幕 | 用 json3 格式取得逐字時間，去重並重新斷句 |
 | 翻譯 | Google 翻譯免費端點（`translate.googleapis.com`），不需金鑰。原訂的 YouTube 內建翻譯（`tlang`）實測一律回 429，已改 |
@@ -27,7 +27,7 @@
 
 - Python ≥ 3.12、uv
 - ffmpeg（`scoop install ffmpeg`），伺服器啟動時檢查 `ffmpeg` 是否在 PATH，沒有就印出安裝指令並結束
-- 套件：`fastapi`、`uvicorn`、`yt-dlp`、`pillow`（感知雜湊）
+- 套件：`fastapi`、`uvicorn`、`yt-dlp`
 - 移除套件：`python-pptx`、`youtube-transcript-api`
 
 ## 3. 專案結構
@@ -38,7 +38,7 @@ src/youtube2slides/
   app.py           FastAPI 路由、背景工作狀態
   youtube.py       yt-dlp：影片資訊、字幕軌挑選、下載字幕 json3、下載影片
   subtitles.py     json3 解析、自動字幕斷句、Google 翻譯
-  slides.py        ffmpeg 截圖、感知雜湊合併
+  slides.py        ffmpeg 截圖、產生 slides.json
   static/
     index.html     首頁：輸入網址、選項、進度
     view.html      閱讀頁
@@ -99,14 +99,12 @@ data/                         （加入 .gitignore）
 - format：`bv*[height<={h}][vcodec^=avc1]/bv*[height<={h}]/b[height<={h}]`（優先 H.264，ffmpeg 解碼快；AV1 解碼較慢只作備案）。
 - 用 yt-dlp `progress_hooks` 回報下載百分比。
 
-### 4.6 截圖與合併（`slides.py`）
+### 4.6 截圖（`slides.py`）
 
 1. 對每句字幕在中間點截一張：
    `ffmpeg -ss {mid} -i video -frames:v 1 -vf scale=-2:{h} -q:v 3 img/{i:04d}.jpg`
    `-ss` 放在 `-i` 前面以快速跳轉。用 4 個執行緒並行。
-2. 依序計算每張圖的 dHash（Pillow 縮成 9×8 灰階，相鄰像素比大小，64 bit，約 10 行）。
-3. 與「目前這張投影片的代表圖」比漢明距離，≤ 6 視為同畫面：字幕併入該投影片，刪除這張圖。否則開新投影片。
-4. 輸出 `{quality}/slides.json`。`GET /api/slides` 再把分組、原文與譯文組成以下格式回傳：
+2. 每句字幕各自一張投影片，使用自己的截圖，輸出 `{quality}/slides.json`。`GET /api/slides` 再把分組、原文與譯文組成以下格式回傳：
 
 ```json
 {
@@ -135,7 +133,7 @@ data/                         （加入 .gitignore）
 
 工作狀態存在記憶體中的 dict，以 `threading.Thread` 執行；伺服器重啟後進行中的工作就消失，已完成的靠檔案快取仍可讀取。
 
-`step` 依序為：`info` → `subtitles` → `translate` → `download` → `capture` → `merge` → `done`。
+`step` 依序為：`info` → `subtitles` → `translate` → `download` → `capture` → `done`。
 
 ## 6. 前端
 
@@ -171,7 +169,7 @@ data/                         （加入 .gitignore）
 - **yt-dlp 會隨 YouTube 改版失效**：這是最常見的故障原因，錯誤訊息要引導更新。
 - **翻譯端點非官方**：Google 可能限流或改版，影響範圍限定在譯文；第 9-4 節改用 AI 翻譯。
 - **yt-dlp 警告沒有 JavaScript 執行環境**：目前仍能取得各畫質格式；若之後格式變少或下載失敗，安裝 deno 即可。
-- **合併門檻**：dHash 距離 6 是經驗值，投影片型影片（畫面靜止）效果好；遊戲或運鏡多的影片幾乎不會合併。之後依實測調整。
+- **投影片數量**：每句一張，1 小時影片約 1000 張；畫面靜止的影片會有很多張相似的截圖。
 
 ## 9. 不在本版範圍
 
@@ -181,7 +179,7 @@ data/                         （加入 .gitignore）
 
 1. 保存舊 CLI（git commit）、移除舊模組與套件、加入新套件 → 驗證：`uv sync` 成功、`uv run python -c "import yt_dlp, fastapi"` 成功
 2. `youtube.py` + `subtitles.py` → 驗證：對 `I40S5yBmaiw`（人工字幕）與 `9prXuVwptQ0`（自動字幕）印出前 20 句，自動字幕沒有重複文字，譯文對到正確句子
-3. `slides.py` → 驗證：對短影片產生 `img/*.jpg` 與 `slides.json`，張數少於字幕句數，抽看幾張截圖與字幕內容相符
+3. `slides.py` → 驗證：對短影片產生 `img/*.jpg` 與 `slides.json`，張數等於字幕句數，抽看幾張截圖與字幕內容相符
 4. `app.py` API → 驗證：用 curl 走完 POST → 輪詢 → GET slides；第二次 POST 同參數立即回 `done`；處理中再 POST 得到 409
 5. 前端 → 驗證：Playwright 開首頁、送出網址、等待完成、閱讀頁有圖與雙語字幕、切換按鈕有效、列印預覽版面正常
 6. 完成條件：後端所有 API 端點可正常回應，且 Python type checking（pyright）通過

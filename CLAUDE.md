@@ -20,12 +20,12 @@ uv run pyright src           # type checking（完成條件之一）
 
 ## 架構
 
-`app.py` 的 `run_job()` 在背景執行緒依序跑：`youtube.py`（yt-dlp 取資訊、挑原文字幕軌、下載純影像）→ `subtitles.py`（json3 解析、自動字幕依逐字時間重新斷句、Google 翻譯）→ `slides.py`（每句字幕中間點 ffmpeg 截 JPEG（不用 WebP：列印成 PDF 會膨脹約 20 倍）、dHash 合併相同畫面）。工作狀態只存在記憶體，一次只跑一部。
+`app.py` 的 `run_job()` 在背景執行緒依序跑：`youtube.py`（yt-dlp 取資訊、挑原文字幕軌、下載純影像）→ `subtitles.py`（json3 解析、自動字幕依逐字時間重新斷句、Google 翻譯）→ `slides.py`（每句字幕中間點 ffmpeg 截 JPEG，一句一張不合併；不用 WebP：列印成 PDF 會膨脹約 20 倍）。工作狀態只存在記憶體，一次只跑一部。
 
 快取靠 `data/{video_id}/` 下的檔案是否存在，每步產物存在就跳過：
 - `info.json`、`lines.json`（原文）與畫質無關；`lines.json` 最後寫，它存在代表前面都完成
 - `tr.{lang}.json`（譯文，與 `lines.json` 逐句對應）與畫質無關；翻譯失敗不寫檔，下次送出只重試翻譯
-- `{quality}/slides.json`（分組，存字幕索引）與語言無關；合併時會刪掉被併掉的截圖，所以截圖與 `slides.json` 必須一起重做
+- `{quality}/slides.json`（每句一張，存字幕索引）與語言無關；它存在代表截圖已完成，所以截圖與 `slides.json` 要一起重做
 - 快取不會因程式修改而失效：改了 `subtitles.py` 的解析或斷句後，要刪掉該影片的 `info.json`、`lines.json`、`tr.*.json`、`*/slides.json`、`*/img`（`slides.json` 存的是字幕索引，句子一變就對不上）；改了截圖格式則刪 `*/slides.json` 與 `*/img`。影片檔可保留
 
 `GET /api/slides/...` 每次把上面三者組合成閱讀頁要的 JSON，不另存檔。

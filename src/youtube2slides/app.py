@@ -91,8 +91,7 @@ def run_job(job: dict[str, Any], vid: str, quality: str, lang: str) -> None:
             video = youtube.download_video(vid, HEIGHTS[quality], qdir, progress)
             job.update(step="capture", progress=0)
             slides.capture(video, lines, qdir / "img", HEIGHTS[quality], progress)
-            job.update(step="merge")
-            write_json(qdir / "slides.json", slides.merge(lines, qdir / "img"))
+            write_json(qdir / "slides.json", slides.build(lines))
 
         job.update(status="done", step="done", progress=100)
     except Exception as e:
