@@ -20,7 +20,7 @@ uv run pyright src           # type checking（完成條件之一）
 
 ## 架構
 
-`app.py` 的 `run_job()` 在背景執行緒依序跑：`youtube.py`（yt-dlp 取資訊、挑原文字幕軌、下載純影像）→ `subtitles.py`（json3 解析、自動字幕依逐字時間重新斷句、Google 翻譯）→ `slides.py`（每句字幕中間點 ffmpeg 截 WebP、dHash 合併相同畫面）。工作狀態只存在記憶體，一次只跑一部。
+`app.py` 的 `run_job()` 在背景執行緒依序跑：`youtube.py`（yt-dlp 取資訊、挑原文字幕軌、下載純影像）→ `subtitles.py`（json3 解析、自動字幕依逐字時間重新斷句、Google 翻譯）→ `slides.py`（每句字幕中間點 ffmpeg 截 JPEG（不用 WebP：列印成 PDF 會膨脹約 20 倍）、dHash 合併相同畫面）。工作狀態只存在記憶體，一次只跑一部。
 
 快取靠 `data/{video_id}/` 下的檔案是否存在，每步產物存在就跳過：
 - `info.json`、`lines.json`（原文）與畫質無關；`lines.json` 最後寫，它存在代表前面都完成

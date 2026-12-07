@@ -16,7 +16,7 @@
 | 翻譯顯示 | 雙語並列（原文在上、譯文在下），可切換隱藏任一種 |
 | 語言選擇 | 原文字幕自動挑選；譯文語言由使用者選（zh-TW / zh-CN / en / ja / ko，預設 zh-TW） |
 | 使用情境 | 本機單人使用，一次處理一部；已處理過直接讀快取 |
-| 圖片格式 | WebP，品質 80 |
+| 圖片格式 | JPEG（ffmpeg `-q:v 3`，約等於品質 80）。原訂 WebP，但瀏覽器列印時會把 WebP 轉成無損格式，PDF 變大約 20 倍，已改 |
 | 閱讀版面 | 垂直捲動文章式 |
 | 匯出 | PDF（瀏覽器列印 → 另存 PDF） |
 | 檔案保留 | 保留下載的影片檔（之後換譯文語言不必重新下載） |
@@ -27,7 +27,7 @@
 
 - Python ≥ 3.12、uv
 - ffmpeg（`scoop install ffmpeg`），伺服器啟動時檢查 `ffmpeg` 是否在 PATH，沒有就印出安裝指令並結束
-- 套件：`fastapi`、`uvicorn`、`yt-dlp`、`pillow`（WebP 讀取與感知雜湊）
+- 套件：`fastapi`、`uvicorn`、`yt-dlp`、`pillow`（感知雜湊）
 - 移除套件：`python-pptx`、`youtube-transcript-api`
 
 ## 3. 專案結構
@@ -50,7 +50,7 @@ data/                         （加入 .gitignore）
     tr.{lang}.json            譯文，與 lines.json 逐句對應的字串陣列
     {quality}/                360p / 480p / 720p / 1080p
       video.{ext}
-      img/{index:04d}.webp
+      img/{index:04d}.jpg
       slides.json             分組結果 [{image, start, end, lines: [字幕索引]}]，與語言無關
 ```
 
@@ -102,7 +102,7 @@ data/                         （加入 .gitignore）
 ### 4.6 截圖與合併（`slides.py`）
 
 1. 對每句字幕在中間點截一張：
-   `ffmpeg -ss {mid} -i video -frames:v 1 -vf scale=-2:{h} -c:v libwebp -quality 80 img/{i:04d}.webp`
+   `ffmpeg -ss {mid} -i video -frames:v 1 -vf scale=-2:{h} -q:v 3 img/{i:04d}.jpg`
    `-ss` 放在 `-i` 前面以快速跳轉。用 4 個執行緒並行。
 2. 依序計算每張圖的 dHash（Pillow 縮成 9×8 灰階，相鄰像素比大小，64 bit，約 10 行）。
 3. 與「目前這張投影片的代表圖」比漢明距離，≤ 6 視為同畫面：字幕併入該投影片，刪除這張圖。否則開新投影片。
@@ -116,7 +116,7 @@ data/                         （加入 .gitignore）
   "translated": true,
   "translation_error": null,
   "slides": [
-    {"image": "/data/{id}/720p/img/0001.webp", "start": 4.0, "end": 36.2,
+    {"image": "/data/{id}/720p/img/0001.jpg", "start": 4.0, "end": 36.2,
      "lines": [{"start": 4.0, "end": 7.1, "text": "原文", "translation": "譯文"}]}
   ]
 }
@@ -181,7 +181,7 @@ data/                         （加入 .gitignore）
 
 1. 保存舊 CLI（git commit）、移除舊模組與套件、加入新套件 → 驗證：`uv sync` 成功、`uv run python -c "import yt_dlp, fastapi"` 成功
 2. `youtube.py` + `subtitles.py` → 驗證：對 `I40S5yBmaiw`（人工字幕）與 `9prXuVwptQ0`（自動字幕）印出前 20 句，自動字幕沒有重複文字，譯文對到正確句子
-3. `slides.py` → 驗證：對短影片產生 `img/*.webp` 與 `slides.json`，張數少於字幕句數，抽看幾張截圖與字幕內容相符
+3. `slides.py` → 驗證：對短影片產生 `img/*.jpg` 與 `slides.json`，張數少於字幕句數，抽看幾張截圖與字幕內容相符
 4. `app.py` API → 驗證：用 curl 走完 POST → 輪詢 → GET slides；第二次 POST 同參數立即回 `done`；處理中再 POST 得到 409
 5. 前端 → 驗證：Playwright 開首頁、送出網址、等待完成、閱讀頁有圖與雙語字幕、切換按鈕有效、列印預覽版面正常
 6. 完成條件：後端所有 API 端點可正常回應，且 Python type checking（pyright）通過

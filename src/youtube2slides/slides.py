@@ -21,7 +21,8 @@ def capture(video: Path, lines: list[Line], img_dir: Path, height: int, on_progr
         mid = (lines[i]["start"] + lines[i]["end"]) / 2
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-ss", f"{mid:.3f}", "-i", str(video), "-frames:v", "1",
-             "-vf", f"scale=-2:{height}", "-c:v", "libwebp", "-quality", "80", str(img_dir / f"{i:04d}.webp")],
+             # JPEG 而非 WebP：瀏覽器列印成 PDF 時 JPEG 會原樣放入，WebP 會被轉成無損格式、PDF 大約 20 倍
+             "-vf", f"scale=-2:{height}", "-q:v", "3", str(img_dir / f"{i:04d}.jpg")],
             check=True, capture_output=True,
         )
 
@@ -45,7 +46,7 @@ def merge(lines: list[Line], img_dir: Path) -> list[dict[str, Any]]:
     slides: list[dict[str, Any]] = []
     ref = 0
     for i, line in enumerate(lines):
-        img = img_dir / f"{i:04d}.webp"
+        img = img_dir / f"{i:04d}.jpg"
         h = dhash(img)
         if slides and (h ^ ref).bit_count() <= SAME_SCENE:
             slides[-1]["lines"].append(i)
