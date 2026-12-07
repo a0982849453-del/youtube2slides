@@ -51,6 +51,7 @@ header.video img { width: 100%; border-radius: 8px; }
 }
 .slide .text { padding: 12px 16px; }
 .slide p { margin: 0 0 8px; }
+.slide .src, .slide .tr { display: block; }  /* 各自一行：隱藏其中一種時不會留下空行 */
 .slide .tr { color: var(--muted); }
 body.only-src .tr, body.only-tr .src { display: none; }
 

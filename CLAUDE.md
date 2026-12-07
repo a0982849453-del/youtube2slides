@@ -26,6 +26,7 @@ uv run pyright src           # type checking（完成條件之一）
 - `info.json`、`lines.json`（原文）與畫質無關；`lines.json` 最後寫，它存在代表前面都完成
 - `tr.{lang}.json`（譯文，與 `lines.json` 逐句對應）與畫質無關；翻譯失敗不寫檔，下次送出只重試翻譯
 - `{quality}/slides.json`（分組，存字幕索引）與語言無關；合併時會刪掉被併掉的截圖，所以截圖與 `slides.json` 必須一起重做
+- 快取不會因程式修改而失效：改了 `subtitles.py` 的解析或斷句後，要刪掉該影片的 `info.json`、`lines.json`、`tr.*.json`、`*/slides.json`、`*/img`（`slides.json` 存的是字幕索引，句子一變就對不上）；改了截圖格式則刪 `*/slides.json` 與 `*/img`。影片檔可保留
 
 `GET /api/slides/...` 每次把上面三者組合成閱讀頁要的 JSON，不另存檔。
 

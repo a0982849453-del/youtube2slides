@@ -70,7 +70,7 @@ async function load() {
       </figure>
       <div class="text">
         ${s.lines.map((l) => `<p><span class="src">${esc(l.text)}</span>${
-          l.translation ? `<br><span class="tr">${esc(l.translation)}</span>` : ""}</p>`).join("")}
+          l.translation ? `<span class="tr">${esc(l.translation)}</span>` : ""}</p>`).join("")}
       </div>
     </section>`).join("");
 }

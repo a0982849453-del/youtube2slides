@@ -34,7 +34,8 @@ def _parse_manual(events: list[dict[str, Any]]) -> list[Line]:
 
 
 def _parse_auto(events: list[dict[str, Any]], lang: str) -> list[Line]:
-    """自動字幕的每個字都有時間：攤平成字串流，再依停頓或長度切句。"""
+    """自動字幕的每個字都有時間：攤平成字串流，再依停頓或長度切句。
+    停頓只在句子夠長時才切，否則講話稍一停頓就會切出「fibers in the」這種碎句。"""
     words: list[tuple[float, str]] = []
     last_end = 0.0
     for e in events:
@@ -49,7 +50,8 @@ def _parse_auto(events: list[dict[str, Any]], lang: str) -> list[Line]:
     buf: list[str] = []
     start = prev = 0.0
     for t, w in words:
-        if buf and (t - prev > 0.8 or len(sep.join(buf)) >= limit):
+        long_enough = len("".join(buf)) >= 15 if cjk else len(buf) >= 8
+        if buf and ((t - prev > 0.8 and long_enough) or len(sep.join(buf)) >= limit):
             lines.append({"start": start, "end": t, "text": sep.join(buf)})
             buf = []
         if not buf:
