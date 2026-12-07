@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube2Slides</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1>YouTube2Slides</h1>
+  <p class="muted">貼上 YouTube 網址，把影片轉成「截圖 + 雙語字幕」的閱讀版本。</p>
+
+  <div class="card">
+    <form id="form">
+      <label>YouTube 網址
+        <input name="url" required placeholder="https://www.youtube.com/watch?v=…" autofocus>
+      </label>
+      <div class="row">
+        <label>畫質
+          <select name="quality">
+            <option>360p</option><option>480p</option><option selected>720p</option><option>1080p</option>
+          </select>
+        </label>
+        <label>譯文語言
+          <select name="target_lang">
+            <option value="zh-TW" selected>繁體中文</option>
+            <option value="zh-CN">简体中文</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+          </select>
+        </label>
+      </div>
+      <button id="submit">開始轉換</button>
+    </form>
+
+    <div id="status" hidden>
+      <div class="progress"><div id="bar"></div></div>
+      <div id="step" class="muted"></div>
+      <div id="error" class="error"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const STEPS = {
+  info: "讀取影片資訊", subtitles: "下載字幕", translate: "翻譯字幕", download: "下載影片",
+  capture: "截圖", merge: "合併相同畫面", done: "完成",
+};
+const $ = (id) => document.getElementById(id);
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("submit").disabled = true;
+  $("status").hidden = false;
+  $("error").textContent = "";
+  $("step").textContent = "送出中…";
+  const res = await fetch("/api/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.fromEntries(new FormData(e.target))),
+  });
+  const data = await res.json();
+  if (!res.ok) return fail(typeof data.detail === "string" ? data.detail : "網址或選項有誤");
+  poll(data.job_id);
+});
+
+async function poll(jobId) {
+  const job = await (await fetch(`/api/jobs/${jobId}`)).json();
+  if (job.status === "error" || job.detail) return fail(job.message || job.detail);
+  $("bar").style.width = (job.step === "download" || job.step === "capture" ? job.progress : job.step === "done" ? 100 : 0) + "%";
+  const pct = job.step === "download" || job.step === "capture" ? `（${job.progress}%）` : "";
+  $("step").textContent = `${STEPS[job.step] || job.step}${pct}`;
+  if (job.status === "done") return (location.href = job.result_url);
+  setTimeout(() => poll(jobId), 1000);
+}
+
+function fail(message) {
+  $("error").textContent = message;
+  $("step").textContent = "";
+  $("submit").disabled = false;
+}
+</script>
+</body>
+</html>

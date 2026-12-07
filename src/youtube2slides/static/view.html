@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube2Slides</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <p class="back"><a href="/">← 轉換其他影片</a></p>
+  <header class="video" id="header"></header>
+  <div class="toolbar">
+    <span id="modes">
+      <button data-mode="both" class="on">雙語</button>
+      <button data-mode="only-src">原文</button>
+      <button data-mode="only-tr">譯文</button>
+    </span>
+    <span class="spacer"></span>
+    <span class="muted" id="count"></span>
+    <button id="print">匯出 PDF</button>
+  </div>
+  <div class="notice" id="notice" hidden></div>
+  <div id="slides"></div>
+</main>
+
+<script>
+const LANGS = { "zh-TW": "繁體中文", "zh-CN": "简体中文", en: "English", ja: "日本語", ko: "한국어" };
+const [, , vid, quality, lang] = location.pathname.split("/");
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function fmtTime(sec) {
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const mmss = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return h ? `${h}:${mmss}` : mmss;
+}
+const fmtDate = (d) => (d ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : "");
+
+async function load() {
+  const res = await fetch(`/api/slides/${vid}/${quality}/${lang}`);
+  const data = await res.json();
+  if (!res.ok) {
+    document.getElementById("slides").innerHTML = `<p class="error">${esc(data.detail)}</p>`;
+    return;
+  }
+  const v = data.video;
+  document.title = `${v.title} - YouTube2Slides`;
+  document.getElementById("header").innerHTML = `
+    <img src="${esc(v.thumbnail)}" alt="">
+    <div>
+      <h1>${esc(v.title)}</h1>
+      <div class="muted">${esc(v.channel)} · ${fmtTime(v.duration || 0)} · ${fmtDate(v.upload_date)}</div>
+      <div class="muted">原文：${esc(v.source_lang)}${v.auto_captions ? "（自動字幕）" : ""}
+        ${data.translated ? ` · 譯文：${esc(LANGS[data.target_lang])}` : ""} · ${esc(data.quality)}</div>
+      <div><a href="${esc(v.url)}" target="_blank" rel="noopener">在 YouTube 觀看 ↗</a></div>
+    </div>`;
+  document.getElementById("modes").hidden = !data.translated;
+  if (data.translation_error) {
+    const n = document.getElementById("notice");
+    n.textContent = data.translation_error;
+    n.hidden = false;
+  }
+  document.getElementById("count").textContent = `${data.slides.length} 張`;
+  document.getElementById("slides").innerHTML = data.slides.map((s) => `
+    <section class="slide">
+      <figure>
+        <img src="${esc(s.image)}" loading="lazy" alt="">
+        <a class="time" href="https://youtu.be/${esc(v.id)}?t=${Math.floor(s.start)}" target="_blank" rel="noopener">${fmtTime(s.start)} ↗</a>
+      </figure>
+      <div class="text">
+        ${s.lines.map((l) => `<p><span class="src">${esc(l.text)}</span>${
+          l.translation ? `<br><span class="tr">${esc(l.translation)}</span>` : ""}</p>`).join("")}
+      </div>
+    </section>`).join("");
+}
+
+document.getElementById("modes").addEventListener("click", (e) => {
+  const mode = e.target.dataset.mode;
+  if (!mode) return;
+  document.body.className = mode === "both" ? "" : mode;
+  document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b === e.target));
+});
+
+// 截圖是延遲載入的，列印前先把全部圖片載完，PDF 才不會缺圖
+document.getElementById("print").addEventListener("click", async () => {
+  const imgs = [...document.querySelectorAll(".slide img")];
+  imgs.forEach((img) => (img.loading = "eager"));
+  await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
+  window.print();
+});
+
+load();
+</script>
+</body>
+</html>

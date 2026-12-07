@@ -4,30 +4,32 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 專案現況
 
-- 目前程式碼是 **CLI 版**：YouTube 字幕 → `claude -p` 整理大綱 → python-pptx 產生 .pptx（使用說明見 README.md）。
-- **SPEC.md** 是已和使用者訪談定案的 **Web 版**規格（FastAPI + 原生 HTML/JS、yt-dlp + ffmpeg 截圖、雙語字幕），將取代 CLI 版。實作 Web 版時以 SPEC.md 為準，與它不同的做法要先問使用者。
-- 舊檔案尚未進 git：移除 CLI 模組前先 commit 保存。
+- Web 應用程式：貼 YouTube 網址 → 每句字幕截一張圖 → 「截圖 + 雙語字幕」閱讀頁。規格在 **SPEC.md**，與它不同的做法要先問使用者。
+- 舊的 CLI 版（字幕 → `claude -p` → pptx）已移除，保存在 git 第一個 commit；README.md 與 `examples/` 仍是 CLI 版內容。
 - ch09.md 是課程講義（本章的操作步驟），不是程式需求。
 
 ## 常用指令
 
 ```powershell
 uv sync
-uv run youtube2slides "https://www.youtube.com/watch?v=<id>"        # 完整流程，輸出到 output\<影片ID>\
-uv run youtube2slides --outline "output\<影片ID>\outline.json"      # 不呼叫 Claude，只依 outline.json 重畫 pptx
+uv run youtube2slides        # 啟動 http://127.0.0.1:8000，需要 ffmpeg 在 PATH
+uv run pyright src           # type checking（完成條件之一）
 ```
 
-目前沒有測試、lint 或 type checking 設定。
+沒有測試與 lint 設定。ffmpeg 由 winget 安裝（Gyan.FFmpeg），只寫在使用者 PATH；在安裝前就開著的行程看不到它，`.claude/launch.json` 因此先從登錄檔重新讀 PATH 再啟動。
 
-## CLI 版架構
+## 架構
 
-三步管線，入口在 `src/youtube2slides/__init__.py:main`：
+`app.py` 的 `run_job()` 在背景執行緒依序跑：`youtube.py`（yt-dlp 取資訊、挑原文字幕軌、下載純影像）→ `subtitles.py`（json3 解析、自動字幕依逐字時間重新斷句、Google 翻譯）→ `slides.py`（每句字幕中間點 ffmpeg 截 WebP、dHash 合併相同畫面）。工作狀態只存在記憶體，一次只跑一部。
 
-1. `transcript.py`：解析網址 → oEmbed 取標題（免金鑰）→ youtube-transcript-api 取字幕（人工優先，語言順序 `PREFERRED_LANGS`）→ `Video.timed_text()` 併成每 30 秒一段 `[mm:ss]` 文字。
-2. `outline.py`：以子行程執行 `claude -p --output-format json --json-schema <SCHEMA> --tools ""`，prompt 由 stdin 傳入（避開 Windows 命令列長度限制），從回傳的 `structured_output` 取大綱。需要本機 `claude` 已登入；登入過期時錯誤為 `Failed to authenticate`。
-3. `render.py`：`Deck` 依 slide `type` 分派到各版型函式畫成 16:9 投影片。
+快取靠 `data/{video_id}/` 下的檔案是否存在，每步產物存在就跳過：
+- `info.json`、`lines.json`（原文）與畫質無關；`lines.json` 最後寫，它存在代表前面都完成
+- `tr.{lang}.json`（譯文，與 `lines.json` 逐句對應）與畫質無關；翻譯失敗不寫檔，下次送出只重試翻譯
+- `{quality}/slides.json`（分組，存字幕索引）與語言無關；合併時會刪掉被併掉的截圖，所以截圖與 `slides.json` 必須一起重做
 
-`outline.json` 是第 2、3 步之間的契約。新增投影片版型要同時改三處：`outline.py` 的 `SLIDE_TYPES`（給 Claude 的說明）與 `SCHEMA`（enum 與欄位），以及 `render.py` `Deck.build()` 的 `draw` 對照表加上新函式。
+`GET /api/slides/...` 每次把上面三者組合成閱讀頁要的 JSON，不另存檔。
+
+已知限制：YouTube 字幕內建翻譯（`tlang`）在這台電腦一律回 429，所以改用 Google 翻譯端點；yt-dlp 會警告沒有 JS 執行環境（deno），目前不影響下載。
 
 Windows 注意：主控台預設 cp950，`main()` 會把 stdout/stderr 改成 UTF-8；自己寫的 `uv run python -c` 印中文或特殊符號時也要處理編碼。
 

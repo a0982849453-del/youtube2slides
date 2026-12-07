@@ -12,7 +12,7 @@
 | 截圖密度 | 每句字幕一張；畫面與上一張幾乎相同就把字幕併進上一張 |
 | 截圖時間點 | 字幕時間的中間點 `(start + end) / 2` |
 | 自動字幕 | 用 json3 格式取得逐字時間，去重並重新斷句 |
-| 翻譯 | YouTube 內建自動翻譯（`tlang` 參數），不需金鑰 |
+| 翻譯 | Google 翻譯免費端點（`translate.googleapis.com`），不需金鑰。原訂的 YouTube 內建翻譯（`tlang`）實測一律回 429，已改 |
 | 翻譯顯示 | 雙語並列（原文在上、譯文在下），可切換隱藏任一種 |
 | 語言選擇 | 原文字幕自動挑選；譯文語言由使用者選（zh-TW / zh-CN / en / ja / ko，預設 zh-TW） |
 | 使用情境 | 本機單人使用，一次處理一部；已處理過直接讀快取 |
@@ -37,21 +37,21 @@ src/youtube2slides/
   __init__.py      main()：檢查 ffmpeg 後啟動 uvicorn（http://127.0.0.1:8000）
   app.py           FastAPI 路由、背景工作狀態
   youtube.py       yt-dlp：影片資訊、字幕軌挑選、下載字幕 json3、下載影片
-  subtitles.py     json3 解析、自動字幕斷句、譯文時間對齊
-  slides.py        ffmpeg 截圖、感知雜湊合併、輸出 slides.json
+  subtitles.py     json3 解析、自動字幕斷句、Google 翻譯
+  slides.py        ffmpeg 截圖、感知雜湊合併
   static/
     index.html     首頁：輸入網址、選項、進度
     view.html      閱讀頁
-    style.css      含列印樣式
-    app.js
+    style.css      含列印樣式（JS 直接寫在兩個 HTML 裡）
 data/                         （加入 .gitignore）
   {video_id}/
     info.json                 標題、時長、縮圖網址、頻道、上傳日期、原文語言
-    subs.{lang}.json3         原文與各譯文字幕原始檔
+    lines.json                原文字幕 [{start, end, text}]
+    tr.{lang}.json            譯文，與 lines.json 逐句對應的字串陣列
     {quality}/                360p / 480p / 720p / 1080p
       video.{ext}
       img/{index:04d}.webp
-      slides.{target_lang}.json
+      slides.json             分組結果 [{image, start, end, lines: [字幕索引]}]，與語言無關
 ```
 
 `pyproject.toml` 的 `youtube2slides = "youtube2slides:main"` 保留，改成啟動網頁伺服器：`uv run youtube2slides`。
@@ -71,7 +71,7 @@ data/                         （加入 .gitignore）
 
 1. 影片音訊語言（info 的 `language`）的人工字幕
 2. 任一人工字幕（依 zh-TW、zh-CN、en、ja、ko 順序，再來是其他語言）
-3. 自動字幕的原始語言軌（`automatic_captions` 中 URL 不含 `tlang` 的那一軌）
+3. 自動字幕的原始語言軌（優先 `xx-orig`，其次 URL 不含 `tlang` 的那一軌）
 4. 都沒有 → 錯誤「這部影片沒有字幕」
 
 下載格式一律用 `fmt=json3`。
@@ -90,10 +90,9 @@ data/                         （加入 .gitignore）
 
 ### 4.4 翻譯
 
-- 原文軌 URL 加上 `&tlang={code}` 取得譯文 json3。語言代碼對照：zh-TW→`zh-Hant`、zh-CN→`zh-Hans`、en、ja、ko。
+- POST `translate.googleapis.com/translate_a/single?client=gtx`，多句以換行串成一批（每批 ≤ 4000 字元），譯文依換行拆回，與原文逐句對應，不需時間對齊；句數對不上就視為失敗。
 - 目標語言與原文相同（zh-TW 對 zh-Hant 視為相同）就不翻譯。
-- **時間對齊**：譯文的斷句和原文不一定相同（自動字幕重新斷句後尤其如此），所以不按索引對應，而是把每個譯文 event 歸到「其中間點落在哪一句原文 `[start, end)`」，同一句的多個譯文以空白串接。
-- 取得譯文失敗（例如被 YouTube 限流 429）不中斷整個工作：slides 照樣產生，譯文欄位為空，頁面上提示「翻譯取得失敗，可稍後重試」。
+- 翻譯失敗不中斷整個工作：slides 照樣產生，頁面提示「翻譯取得失敗」；因為沒有 `tr.{lang}.json`，重新送出同一網址只會重試翻譯這一步。
 
 ### 4.5 下載影片
 
@@ -107,17 +106,17 @@ data/                         （加入 .gitignore）
    `-ss` 放在 `-i` 前面以快速跳轉。用 4 個執行緒並行。
 2. 依序計算每張圖的 dHash（Pillow 縮成 9×8 灰階，相鄰像素比大小，64 bit，約 10 行）。
 3. 與「目前這張投影片的代表圖」比漢明距離，≤ 6 視為同畫面：字幕併入該投影片，刪除這張圖。否則開新投影片。
-4. 輸出 `slides.{lang}.json`：
+4. 輸出 `{quality}/slides.json`。`GET /api/slides` 再把分組、原文與譯文組成以下格式回傳：
 
 ```json
 {
   "video": {"id": "...", "title": "...", "duration": 1234, "thumbnail": "...", "channel": "...", "upload_date": "20240101", "url": "..."},
   "quality": "720p",
-  "source_lang": "zh-TW",
   "target_lang": "en",
+  "translated": true,
   "translation_error": null,
   "slides": [
-    {"image": "img/0001.webp", "start": 4.0, "end": 36.2,
+    {"image": "/data/{id}/720p/img/0001.webp", "start": 4.0, "end": 36.2,
      "lines": [{"start": 4.0, "end": 7.1, "text": "原文", "translation": "譯文"}]}
   ]
 }
@@ -136,7 +135,7 @@ data/                         （加入 .gitignore）
 
 工作狀態存在記憶體中的 dict，以 `threading.Thread` 執行；伺服器重啟後進行中的工作就消失，已完成的靠檔案快取仍可讀取。
 
-`step` 依序為：`info` → `subtitles` → `download` → `capture` → `merge` → `done`。
+`step` 依序為：`info` → `subtitles` → `translate` → `download` → `capture` → `merge` → `done`。
 
 ## 6. 前端
 
@@ -170,7 +169,8 @@ data/                         （加入 .gitignore）
 - **硬碟用量**：保留影片檔，1 小時 1080p 純影像約 1~2 GB。`data/` 需要時可手動刪除。
 - **處理時間**：1 小時影片約 1000 句字幕 → 1000 次 ffmpeg，以 4 執行緒預估 2~5 分鐘（另加下載時間）。
 - **yt-dlp 會隨 YouTube 改版失效**：這是最常見的故障原因，錯誤訊息要引導更新。
-- **YouTube 字幕 API 限流**：短時間大量請求翻譯可能 429，影響範圍限定在譯文。
+- **翻譯端點非官方**：Google 可能限流或改版，影響範圍限定在譯文；第 9-4 節改用 AI 翻譯。
+- **yt-dlp 警告沒有 JavaScript 執行環境**：目前仍能取得各畫質格式；若之後格式變少或下載失敗，安裝 deno 即可。
 - **合併門檻**：dHash 距離 6 是經驗值，投影片型影片（畫面靜止）效果好；遊戲或運鏡多的影片幾乎不會合併。之後依實測調整。
 
 ## 9. 不在本版範圍
