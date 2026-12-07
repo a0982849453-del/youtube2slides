@@ -1,0 +1,19 @@
+[project]
+name = "youtube2slides"
+version = "0.1.0"
+description = "把 YouTube 影片變成 PowerPoint 重點簡報"
+authors = [
+    { name = "a0982849453-del", email = "a0982849453@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "python-pptx>=1.0.2",
+    "youtube-transcript-api>=1.2.6",
+]
+
+[project.scripts]
+youtube2slides = "youtube2slides:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"

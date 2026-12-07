@@ -1,0 +1,17 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# 產生的簡報
+output/
+~$*.pptx
+
+# Web 版處理產生的影片、截圖、字幕
+data/
